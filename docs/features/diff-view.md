@@ -97,20 +97,6 @@ Default view stays diff-only; full-file is opt-in per file. See `git-integration
 
 ## Known issues / open feedback
 
-### Large pure-addition files have no navigable sub-structure
-
-When an entire file is new (e.g. a freshly committed README), git produces a single `@@ -0,0 +1,N @@` hunk containing only `+` lines. There are no context lines, so context folding does nothing. The entire file appears as one undivided hunk that is impossible to target at a specific section.
-
-**Context:** First observed reviewing the README commit.
-
-**Possible directions:**
-- Virtual hunk splitting: break hunks above a threshold line count into navigable sub-hunks
-- Sub-hunk selection: let the user mark a range of lines within a hunk before pressing `c`
-
-**Priority:** Would significantly improve the experience for large new files. Requires meaningful changes to the IR and app state.
-
----
-
 
 ### No line-wrap toggle
 
