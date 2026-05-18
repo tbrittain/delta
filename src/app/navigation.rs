@@ -148,7 +148,7 @@ impl App {
         self.diff_h_scroll = (self.diff_h_scroll + 4).min(cap);
     }
 
-    fn max_diff_h_scroll(&self) -> usize {
+    pub(crate) fn max_diff_h_scroll(&self) -> usize {
         if self.diff_wrap_enabled { return 0; }
         let Some(ref diff) = self.current_rich_diff else { return 0 };
         let max_content = diff.hunks.iter()

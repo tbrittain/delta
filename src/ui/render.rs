@@ -152,7 +152,7 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(text).scroll((app.diff_scroll as u16, h))
     };
     frame.render_widget(para, inner);
-    // Scroll-position indicator: only shown when the diff is taller than the viewport.
+    // Vertical scroll indicator: only shown when content is taller than the viewport.
     let total = app.diff_content_lines();
     let viewport = inner.height as usize;
     if total > viewport {
@@ -166,6 +166,24 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
             inner,
             &mut scrollbar_state,
         );
+    }
+    // Horizontal scroll indicator: only shown in no-wrap mode when content is wider than viewport.
+    if !app.diff_wrap_enabled {
+        let max_h = app.max_diff_h_scroll();
+        let h_viewport = inner.width as usize;
+        if max_h > 0 {
+            let h_total = max_h + h_viewport;
+            let mut h_scrollbar_state = ScrollbarState::new(h_total)
+                .position(app.diff_h_scroll)
+                .viewport_content_length(h_viewport);
+            frame.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                    .begin_symbol(None)
+                    .end_symbol(None),
+                inner,
+                &mut h_scrollbar_state,
+            );
+        }
     }
 }
 
