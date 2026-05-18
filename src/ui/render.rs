@@ -138,12 +138,15 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         .title(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    frame.render_widget(
+    let para = if app.diff_wrap_enabled {
         Paragraph::new(text)
             .scroll((app.diff_scroll as u16, 0))
-            .wrap(Wrap { trim: false }),
-        inner,
-    );
+            .wrap(Wrap { trim: false })
+    } else {
+        Paragraph::new(text)
+            .scroll((app.diff_scroll as u16, app.diff_h_scroll as u16))
+    };
+    frame.render_widget(para, inner);
     // Scroll-position indicator: only shown when the diff is taller than the viewport.
     let total = app.diff_content_lines();
     let viewport = inner.height as usize;
@@ -268,7 +271,12 @@ pub(super) fn status_bar_text(app: &App) -> String {
                     ViewMode::Inline     => "  s: split",
                     ViewMode::SideBySide => "  s: inline",
                 };
-                format!(" Tab/Shift+Tab: navigate  ↑↓: scroll  []: hunk{}{}{}{}  q: quit{}", note_actions, fold_hint, ws_hint, split_hint, notes_str)
+                let wrap_hint = if app.diff_wrap_enabled {
+                    "  z: nowrap".to_string()
+                } else {
+                    "  z: wrap  ←/→: scroll".to_string()
+                };
+                format!(" Tab/Shift+Tab: navigate  ↑↓: scroll  []: hunk{}{}{}{}{}  q: quit{}", note_actions, fold_hint, ws_hint, split_hint, wrap_hint, notes_str)
             }
         },
     }
@@ -325,6 +333,38 @@ mod tests {
             }],
         });
         app
+    }
+
+    // ── Line wrap toggle ──────────────────────────────────────────────────────
+
+    #[test]
+    fn test_diff_view_nowrap_clips_long_line() {
+        // In no-wrap mode a 60-char line in a 40-wide panel should be clipped, not wrapped.
+        // All 60 Qs must NOT all be visible (some are scrolled off-screen).
+        let content = "Q".repeat(60);
+        let mut app = app_with_single_line(&content);
+        app.diff_wrap_enabled = false;
+        let rendered = diff_view_rendered(&app, 40, 10);
+        let q_count = rendered.chars().filter(|&c| c == 'Q').count();
+        assert!(q_count < 60,
+            "no-wrap mode: long line should be clipped to viewport width, not wrapped; got {} Qs", q_count);
+    }
+
+    #[test]
+    fn test_status_bar_diff_shows_nowrap_hint() {
+        let app = app_diff_view();
+        assert!(app.diff_wrap_enabled);
+        let text = status_bar_text(&app);
+        assert!(text.contains("z: nowrap"), "status bar should show 'z: nowrap' when wrap is on; got: {}", text);
+    }
+
+    #[test]
+    fn test_status_bar_diff_shows_wrap_and_scroll_hint_when_nowrap() {
+        let mut app = app_diff_view();
+        app.diff_wrap_enabled = false;
+        let text = status_bar_text(&app);
+        assert!(text.contains("z: wrap"), "status bar should show 'z: wrap' when nowrap; got: {}", text);
+        assert!(text.contains("←/→: scroll"), "status bar should show scroll hint when nowrap; got: {}", text);
     }
 
     // ── Diff view wrap regression guard ──────────────────────────────────────

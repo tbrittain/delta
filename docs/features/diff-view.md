@@ -56,7 +56,11 @@ Press `Space` to expand a folded region; press `Space` again to fold it back. Th
 
 ### Line wrapping
 
-Long lines wrap at the panel boundary (`Wrap { trim: false }`). The gutter (line number + prefix) appears on the first visual row; continuation rows start at the left edge with no indent. There is no horizontal scrolling. The scroll accounting tracks visual rows (after wrapping) so hunk navigation and scroll-cap remain accurate regardless of line length.
+Long lines wrap at the panel boundary (`Wrap { trim: false }`) by default. The gutter (line number + prefix) appears on the first visual row; continuation rows start at the left edge with no indent. The scroll accounting tracks visual rows (after wrapping) so hunk navigation and scroll-cap remain accurate regardless of line length.
+
+Press `z` to toggle wrap off. In no-wrap mode each diff line occupies exactly one screen row; lines longer than the panel width are clipped. Press `←`/`→` to scroll horizontally one character at a time. The right arrow is capped so you cannot scroll past the longest line in the current diff. Pressing `z` again re-enables wrap and resets the horizontal scroll to zero.
+
+In split view, both columns share the same horizontal scroll offset.
 
 ### Side-by-side diff view
 
@@ -96,16 +100,4 @@ Default view stays diff-only; full-file is opt-in per file. See `git-integration
 ---
 
 ## Known issues / open feedback
-
-
-### No line-wrap toggle
-
-The diff view always uses soft word wrap (`Wrap { trim: false }`). There is no way to disable wrapping and scroll horizontally instead, which some users prefer for wide diffs.
-
-**Possible directions:**
-- `w` key toggles between soft-wrap (current) and no-wrap + horizontal scroll (`←`/`→`)
-
-**Priority:** Post-MVP. Soft wrap is a reasonable default; toggle adds flexibility without breaking anything.
-
----
 

@@ -126,6 +126,37 @@ impl App {
         self.whitespace_mode = self.whitespace_mode.next();
     }
 
+    /// Panel width to use for wrap-accounting calculations.
+    /// Returns `diff_view_content_width` when wrap is on, or `0` (= 1 row per line) when off.
+    pub(crate) fn layout_panel_width(&self) -> usize {
+        if self.diff_wrap_enabled { self.diff_view_content_width } else { 0 }
+    }
+
+    /// Toggle soft-wrap in the diff view. Resets horizontal scroll to zero.
+    pub fn toggle_diff_wrap(&mut self) {
+        self.diff_wrap_enabled = !self.diff_wrap_enabled;
+        self.diff_h_scroll = 0;
+    }
+
+    pub fn diff_scroll_left(&mut self) {
+        self.diff_h_scroll = self.diff_h_scroll.saturating_sub(1);
+    }
+
+    pub fn diff_scroll_right(&mut self) {
+        let cap = self.max_diff_h_scroll();
+        self.diff_h_scroll = (self.diff_h_scroll + 1).min(cap);
+    }
+
+    fn max_diff_h_scroll(&self) -> usize {
+        if self.diff_wrap_enabled { return 0; }
+        let Some(ref diff) = self.current_rich_diff else { return 0 };
+        let max_content = diff.hunks.iter()
+            .flat_map(|h| h.lines.iter())
+            .map(|l| l.diff_line.content.chars().count())
+            .max().unwrap_or(0);
+        max_content.saturating_sub(self.diff_view_content_width)
+    }
+
     /// Toggle between inline and side-by-side diff view. Resets scroll to the top.
     pub fn toggle_view_mode(&mut self) {
         self.view_mode = match self.view_mode {
@@ -209,7 +240,7 @@ impl App {
 
     fn hunk_scroll_offset_inline(&self, target_hunk: usize) -> usize {
         let Some(ref diff) = self.current_rich_diff else { return 0 };
-        let pw = self.diff_view_content_width;
+        let pw = self.layout_panel_width();
         let mut offset = 0;
         for (i, hunk) in diff.hunks.iter().enumerate() {
             if i >= target_hunk { break; }
@@ -239,7 +270,7 @@ impl App {
 
     fn diff_content_lines_inline(&self) -> usize {
         let Some(ref diff) = self.current_rich_diff else { return 0 };
-        let pw = self.diff_view_content_width;
+        let pw = self.layout_panel_width();
         diff.hunks.iter().enumerate().map(|(i, h)| {
             let is_expanded = self.expanded_hunks.contains(&i);
             let content_lines = if is_expanded {
@@ -276,7 +307,7 @@ impl App {
         // For split view this is an approximation (pairs counted individually), but
         // it's exact for the typical single-row-per-line case.
         let expanded = self.expanded_hunks.contains(&self.selected_hunk);
-        let pw = self.diff_view_content_width;
+        let pw = self.layout_panel_width();
         let mut row = 0usize;
         let mut ctx_start = 0usize;
         let mut i = 0usize;
@@ -330,7 +361,7 @@ impl App {
         let Some(hunk) = diff.hunks.get(hunk_idx) else { return 0 };
 
         let expanded = self.expanded_hunks.contains(&hunk_idx);
-        let pw = self.diff_view_content_width;
+        let pw = self.layout_panel_width();
         let mut row = 0usize;
         let mut ctx_start = 0usize;
         let mut i = 0usize;
@@ -409,6 +440,123 @@ mod tests {
     use crate::git::WhitespaceMode;
     use crate::segment::RichDiffFile;
     use std::path::PathBuf;
+
+    // ── Diff wrap toggle ──────────────────────────────────────────────────────
+
+    #[test]
+    fn test_toggle_diff_wrap_disables() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        assert!(app.diff_wrap_enabled);
+        app.toggle_diff_wrap();
+        assert!(!app.diff_wrap_enabled);
+    }
+
+    #[test]
+    fn test_toggle_diff_wrap_resets_h_scroll() {
+        let mut app = app_with_diff(1);
+        app.diff_wrap_enabled = false;
+        app.diff_h_scroll = 10;
+        app.toggle_diff_wrap();
+        assert_eq!(app.diff_h_scroll, 0);
+    }
+
+    #[test]
+    fn test_toggle_diff_wrap_twice_re_enables() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        app.toggle_diff_wrap();
+        app.toggle_diff_wrap();
+        assert!(app.diff_wrap_enabled);
+    }
+
+    // ── Diff horizontal scroll ────────────────────────────────────────────────
+
+    #[test]
+    fn test_diff_scroll_right_increments() {
+        let mut app = app_with_diff(1);
+        app.diff_wrap_enabled = false;
+        app.diff_view_content_width = 0; // force max_diff_h_scroll > 0
+        // Provide a long content line so cap > 0
+        use crate::diff::{DiffLine, LineKind};
+        use crate::segment::RichDiffFile;
+        let long = "x".repeat(50);
+        app.current_rich_diff = Some(RichDiffFile {
+            file: make_files(1).remove(0),
+            hunks: vec![crate::segment::RichHunk {
+                header: "@@ -1,1 +1,1 @@".to_string(),
+                old_start: 1, new_start: 1,
+                lines: vec![make_rich_line(DiffLine {
+                    old_lineno: None, new_lineno: Some(1),
+                    kind: LineKind::Added, content: long,
+                })],
+            }],
+        });
+        app.diff_scroll_right();
+        assert_eq!(app.diff_h_scroll, 1);
+    }
+
+    #[test]
+    fn test_diff_scroll_right_caps_at_max() {
+        let mut app = app_with_diff(1);
+        app.diff_wrap_enabled = false;
+        app.diff_view_content_width = 40;
+        use crate::diff::{DiffLine, LineKind};
+        use crate::segment::RichDiffFile;
+        let long = "x".repeat(50); // 50 chars, overflow = 50 - 40 = 10
+        app.current_rich_diff = Some(RichDiffFile {
+            file: make_files(1).remove(0),
+            hunks: vec![crate::segment::RichHunk {
+                header: "@@ -1,1 +1,1 @@".to_string(),
+                old_start: 1, new_start: 1,
+                lines: vec![make_rich_line(DiffLine {
+                    old_lineno: None, new_lineno: Some(1),
+                    kind: LineKind::Added, content: long,
+                })],
+            }],
+        });
+        for _ in 0..20 { app.diff_scroll_right(); }
+        assert_eq!(app.diff_h_scroll, 10);
+    }
+
+    #[test]
+    fn test_diff_scroll_left_decrements() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        app.diff_h_scroll = 5;
+        app.diff_scroll_left();
+        assert_eq!(app.diff_h_scroll, 4);
+    }
+
+    #[test]
+    fn test_diff_scroll_left_clamps_at_zero() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        app.diff_h_scroll = 0;
+        app.diff_scroll_left();
+        assert_eq!(app.diff_h_scroll, 0);
+    }
+
+    #[test]
+    fn test_diff_scroll_right_no_op_when_wrap_enabled() {
+        let mut app = app_with_diff(1);
+        assert!(app.diff_wrap_enabled);
+        app.diff_scroll_right();
+        assert_eq!(app.diff_h_scroll, 0, "h_scroll must stay 0 when wrap is on");
+    }
+
+    // ── layout_panel_width ────────────────────────────────────────────────────
+
+    #[test]
+    fn test_layout_panel_width_returns_content_width_when_wrap_enabled() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        app.diff_view_content_width = 80;
+        assert_eq!(app.layout_panel_width(), 80);
+    }
+
+    #[test]
+    fn test_layout_panel_width_zero_when_nowrap() {
+        let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
+        app.diff_view_content_width = 80;
+        app.diff_wrap_enabled = false;
+        assert_eq!(app.layout_panel_width(), 0);
+    }
 
     // ── ViewMode toggle ───────────────────────────────────────────────────────
 
