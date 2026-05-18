@@ -153,10 +153,12 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
     };
     frame.render_widget(para, inner);
     // Vertical scroll indicator: only shown when content is taller than the viewport.
+    // content_length = (total - viewport + 1) so that content_length - 1 == max_scroll,
+    // which is the condition ratatui uses to place the thumb at the bottom edge.
     let total = app.diff_content_lines();
     let viewport = inner.height as usize;
     if total > viewport {
-        let mut scrollbar_state = ScrollbarState::new(total)
+        let mut scrollbar_state = ScrollbarState::new(total.saturating_sub(viewport) + 1)
             .position(app.diff_scroll)
             .viewport_content_length(viewport);
         frame.render_stateful_widget(
@@ -168,12 +170,12 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         );
     }
     // Horizontal scroll indicator: only shown in no-wrap mode when content is wider than viewport.
+    // Same reasoning: content_length = max_h + 1 so the thumb reaches the right edge at max scroll.
     if !app.diff_wrap_enabled {
         let max_h = app.max_diff_h_scroll();
         let h_viewport = inner.width as usize;
         if max_h > 0 {
-            let h_total = max_h + h_viewport;
-            let mut h_scrollbar_state = ScrollbarState::new(h_total)
+            let mut h_scrollbar_state = ScrollbarState::new(max_h + 1)
                 .position(app.diff_h_scroll)
                 .viewport_content_length(h_viewport);
             frame.render_stateful_widget(
