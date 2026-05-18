@@ -259,7 +259,7 @@ pub(crate) fn build_split_diff_text(app: &App, note_max_chars: usize) -> Text<'s
     let available = app.diff_view_content_width;
     let (left_col, right_col) = split_column_widths(available);
     let h_scroll = if app.diff_wrap_enabled { 0 } else { app.diff_h_scroll };
-    let cols = ColWidths { left: left_col, right: right_col, h_scroll };
+    let cols = ColWidths { left: left_col, right: right_col, h_scroll, wrap_enabled: app.diff_wrap_enabled };
 
     for (hunk_idx, hunk) in diff.hunks.iter().enumerate() {
         push_split_hunk(app, hunk, hunk_idx, &diff.file.path, note_max_chars, cols, &mut lines);
@@ -268,7 +268,7 @@ pub(crate) fn build_split_diff_text(app: &App, note_max_chars: usize) -> Text<'s
 }
 
 #[derive(Clone, Copy)]
-struct ColWidths { left: usize, right: usize, h_scroll: usize }
+struct ColWidths { left: usize, right: usize, h_scroll: usize, wrap_enabled: bool }
 
 fn push_split_hunk(
     app: &App,
@@ -279,7 +279,7 @@ fn push_split_hunk(
     cols: ColWidths,
     out: &mut Vec<Line<'static>>,
 ) {
-    let (left_col, right_col, h_scroll) = (cols.left, cols.right, cols.h_scroll);
+    let (left_col, right_col, h_scroll, wrap_enabled) = (cols.left, cols.right, cols.h_scroll, cols.wrap_enabled);
     let is_selected = hunk_idx == app.selected_hunk && app.focused_panel == Panel::DiffView;
     let header_style = if is_selected {
         Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
@@ -350,7 +350,11 @@ fn push_split_hunk(
                 let selected = is_selected(left) || is_selected(right);
                 let left_content  = left .map(|rl| &rl.diff_line.content as &str);
                 let right_content = right.map(|rl| &rl.diff_line.content as &str);
-                let height = split_pair_height(left_content, right_content, left_col, right_col);
+                let height = if wrap_enabled {
+                    split_pair_height(left_content, right_content, left_col, right_col)
+                } else {
+                    1
+                };
 
                 for v in 0..height {
                     let mut spans = render_column_row(left, v, left_col, selected, h_scroll);
@@ -389,7 +393,8 @@ fn push_split_hunk(
 /// Used by scroll accounting when `app.view_mode == SideBySide`.
 pub(crate) fn split_diff_content_lines(app: &App) -> usize {
     let Some(ref diff) = app.current_rich_diff else { return 0 };
-    let available = app.diff_view_content_width;
+    // In no-wrap mode every pair is 1 row; passing 0 makes visual_rows_for_split_content return 1.
+    let available = if app.diff_wrap_enabled { app.diff_view_content_width } else { 0 };
     let (left_col, right_col) = split_column_widths(available);
 
     diff.hunks.iter().enumerate().map(|(i, hunk)| {
@@ -417,7 +422,7 @@ pub(crate) fn split_diff_content_lines(app: &App) -> usize {
 /// Scroll offset of `target_hunk` in split mode.
 pub(crate) fn split_hunk_scroll_offset(app: &App, target_hunk: usize) -> usize {
     let Some(ref diff) = app.current_rich_diff else { return 0 };
-    let available = app.diff_view_content_width;
+    let available = if app.diff_wrap_enabled { app.diff_view_content_width } else { 0 };
     let (left_col, right_col) = split_column_widths(available);
     let mut offset = 0;
 
@@ -744,5 +749,86 @@ mod tests {
         app.view_mode = ViewMode::SideBySide;
         app.diff_view_content_width = 0;
         assert_eq!(split_hunk_scroll_offset(&app, 1), 5);
+    }
+
+    // ── no-wrap mode ──────────────────────────────────────────────────────────
+
+    fn app_split_nowrap_long_line(content: &str) -> App {
+        let files = make_files(1);
+        let mut app = App::new(files.clone(), "main".to_string(), "HEAD".to_string());
+        app.view_mode = ViewMode::SideBySide;
+        app.focused_panel = crate::app::Panel::DiffView;
+        app.diff_view_content_width = 40; // small panel to force overflow
+        app.diff_wrap_enabled = false;
+        app.current_rich_diff = Some(RichDiffFile {
+            file: files[0].clone(),
+            hunks: vec![RichHunk {
+                header: "@@ -1,1 +1,1 @@".to_string(),
+                old_start: 1, new_start: 1,
+                lines: vec![rem(content, 1), add(content, 1)],
+            }],
+        });
+        app
+    }
+
+    #[test]
+    fn test_split_nowrap_long_line_renders_one_row() {
+        // In no-wrap mode a long line must produce exactly 1 content row,
+        // not multiple wrapped rows. Hunk = header(1) + pair(1) + blank(1) = 3.
+        let long = "x".repeat(200);
+        let app = app_split_nowrap_long_line(&long);
+        let text = build_split_diff_text(&app, 1000);
+        // header + 1 content row + blank = 3 lines total
+        assert_eq!(text.lines.len(), 3,
+            "no-wrap split: long line must render as 1 row, not {} rows",
+            text.lines.len().saturating_sub(2));
+    }
+
+    #[test]
+    fn test_split_wrap_long_line_renders_multiple_rows() {
+        // Sanity check: with wrap ON the same long line wraps to multiple rows.
+        let long = "x".repeat(200);
+        let files = make_files(1);
+        let mut app = App::new(files.clone(), "main".to_string(), "HEAD".to_string());
+        app.view_mode = ViewMode::SideBySide;
+        app.focused_panel = crate::app::Panel::DiffView;
+        app.diff_view_content_width = 40;
+        app.diff_wrap_enabled = true;
+        app.current_rich_diff = Some(RichDiffFile {
+            file: files[0].clone(),
+            hunks: vec![RichHunk {
+                header: "@@ -1,1 +1,1 @@".to_string(),
+                old_start: 1, new_start: 1,
+                lines: vec![rem(&long, 1), add(&long, 1)],
+            }],
+        });
+        let text = build_split_diff_text(&app, 1000);
+        assert!(text.lines.len() > 3,
+            "wrap-on split: long line should produce >1 content rows");
+    }
+
+    #[test]
+    fn test_split_nowrap_content_lines_equals_one_per_diff_line() {
+        // split_diff_content_lines must return 1 row per content line in no-wrap mode.
+        let long = "x".repeat(200);
+        let app = app_split_nowrap_long_line(&long);
+        // 1 removed + 1 added → 1 paired row; hunk = header(1) + 1 + blank(1) = 3
+        assert_eq!(split_diff_content_lines(&app), 3,
+            "split_diff_content_lines must count 1 row per pair in no-wrap mode");
+    }
+
+    #[test]
+    fn test_split_nowrap_content_is_clipped_not_wrapped() {
+        // The rendered text must NOT contain all characters of a long line
+        // (content is clipped to the column width, not wrapped to the next row).
+        let long = "x".repeat(200);
+        let app = app_split_nowrap_long_line(&long);
+        let text = build_split_diff_text(&app, 1000);
+        let full = text_str(&text);
+        let x_count = full.chars().filter(|&c| c == 'x').count();
+        // Each column shows at most (col_width - SPLIT_GUTTER) chars = (19 or 20) - 5 ≈ 14-15
+        // Two columns: at most ~30 x's visible; 200 means content is clipped
+        assert!(x_count < 200,
+            "no-wrap split must clip content, not wrap it; found {} x's (expected <200)", x_count);
     }
 }
