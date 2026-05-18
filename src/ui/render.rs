@@ -151,7 +151,16 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         };
         Paragraph::new(text).scroll((app.diff_scroll as u16, h))
     };
-    frame.render_widget(para, inner);
+    // When the horizontal scrollbar will be visible, shrink the Paragraph area by one row so
+    // the bottom row is blank before the scrollbar draws over it. Without this, diff lines
+    // painted with red/green backgrounds bleed through the scrollbar's transparent track cells.
+    let h_scrollbar_visible = !app.diff_wrap_enabled && app.max_diff_h_scroll() > 0;
+    let para_area = if h_scrollbar_visible && inner.height > 1 {
+        ratatui::layout::Rect::new(inner.x, inner.y, inner.width, inner.height - 1)
+    } else {
+        inner
+    };
+    frame.render_widget(para, para_area);
     // Vertical scroll indicator: only shown when content is taller than the viewport.
     // content_length = (total - viewport + 1) so that content_length - 1 == max_scroll,
     // which is the condition ratatui uses to place the thumb at the bottom edge.
