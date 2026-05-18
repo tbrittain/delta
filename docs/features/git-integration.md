@@ -59,6 +59,18 @@ Implementation: `git show <ref>:<path>` then extract the requested lines in Rust
 
 ## Known issues / open feedback
 
+### No-changes exit behaviour
+
+When `delta` finds no changed files between the two refs (e.g. comparing a branch to itself), it currently logs `No changes found between <from> and <to>` and exits. Two open questions:
+
+1. **Exit code** — should a no-changes run exit `0` (success, nothing to review) or `1` (signal to the caller that nothing was found)? The semantics depend on the use-case: scripts that gate on "were there changes?" would want `1`; a plain interactive run probably wants `0`.
+
+2. **Non-TTY visibility** — in no-TTY mode (e.g. Claude Code's `!` shell, a CI script) the log message is written via the logging framework but is not surfaced to stdout/stderr in a way the caller reliably sees. The message should be printed to stderr explicitly before the no-TTY terminal-spawn path so it is always visible to the invoking process, regardless of log level configuration.
+
+**Possible direction:** exit `0` with a brief `stderr` message (`delta: no changes between main and HEAD`) and skip the terminal spawn entirely when there is nothing to show.
+
+---
+
 ### Windows: diff view shows "No diff content"
 
 **Resolved:** Fixed in `d2594c4` by passing `--no-ext-diff` to `git diff`, forcing git's built-in unified diff output regardless of any external difftool configured by the user. A configured external difftool produces output in a different format that the parser cannot handle. `--no-ext-diff` bypasses any such configuration and always uses git's built-in unified diff.
