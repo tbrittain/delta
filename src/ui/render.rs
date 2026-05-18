@@ -143,8 +143,13 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
             .scroll((app.diff_scroll as u16, 0))
             .wrap(Wrap { trim: false })
     } else {
-        Paragraph::new(text)
-            .scroll((app.diff_scroll as u16, app.diff_h_scroll as u16))
+        // Split view applies h_scroll inside render_column_row (gutters stay fixed).
+        // Inline view uses Paragraph's native horizontal scroll (entire row shifts).
+        let h = match app.view_mode {
+            crate::app::ViewMode::SideBySide => 0,
+            crate::app::ViewMode::Inline     => app.diff_h_scroll as u16,
+        };
+        Paragraph::new(text).scroll((app.diff_scroll as u16, h))
     };
     frame.render_widget(para, inner);
     // Scroll-position indicator: only shown when the diff is taller than the viewport.

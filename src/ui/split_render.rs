@@ -144,14 +144,17 @@ fn line_bg(kind: LineKind) -> Option<Color> {
 /// Render one visual sub-row of a column.
 ///
 /// `visual_row_idx` selects which chunk of the line's content to show when
-/// the line is long enough to wrap within the column.  `selected` overrides
-/// all backgrounds with `SEL_BG` for line-select highlighting.
+/// the line is long enough to wrap within the column.  `h_scroll` shifts the
+/// content window right by that many chars (used in no-wrap mode; pass 0
+/// otherwise).  `selected` overrides all backgrounds with `SEL_BG` for
+/// line-select highlighting.
 /// Returns a `Vec<Span>` that fills exactly `col_width` terminal columns.
 fn render_column_row(
     rl: Option<&RichLine>,
     visual_row_idx: usize,
     col_width: usize,
     selected: bool,
+    h_scroll: usize,
 ) -> Vec<Span<'static>> {
     let content_area = col_width.saturating_sub(SPLIT_GUTTER);
 
@@ -188,7 +191,7 @@ fn render_column_row(
         return spans;
     }
 
-    let row_start = visual_row_idx * content_area;
+    let row_start = visual_row_idx * content_area + h_scroll;
     let row_end   = row_start + content_area;
 
     // Walk segments, slicing to chars in [row_start, row_end).
@@ -255,7 +258,8 @@ pub(crate) fn build_split_diff_text(app: &App, note_max_chars: usize) -> Text<'s
 
     let available = app.diff_view_content_width;
     let (left_col, right_col) = split_column_widths(available);
-    let cols = ColWidths { left: left_col, right: right_col };
+    let h_scroll = if app.diff_wrap_enabled { 0 } else { app.diff_h_scroll };
+    let cols = ColWidths { left: left_col, right: right_col, h_scroll };
 
     for (hunk_idx, hunk) in diff.hunks.iter().enumerate() {
         push_split_hunk(app, hunk, hunk_idx, &diff.file.path, note_max_chars, cols, &mut lines);
@@ -264,7 +268,7 @@ pub(crate) fn build_split_diff_text(app: &App, note_max_chars: usize) -> Text<'s
 }
 
 #[derive(Clone, Copy)]
-struct ColWidths { left: usize, right: usize }
+struct ColWidths { left: usize, right: usize, h_scroll: usize }
 
 fn push_split_hunk(
     app: &App,
@@ -275,7 +279,7 @@ fn push_split_hunk(
     cols: ColWidths,
     out: &mut Vec<Line<'static>>,
 ) {
-    let (left_col, right_col) = (cols.left, cols.right);
+    let (left_col, right_col, h_scroll) = (cols.left, cols.right, cols.h_scroll);
     let is_selected = hunk_idx == app.selected_hunk && app.focused_panel == Panel::DiffView;
     let header_style = if is_selected {
         Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
@@ -349,9 +353,9 @@ fn push_split_hunk(
                 let height = split_pair_height(left_content, right_content, left_col, right_col);
 
                 for v in 0..height {
-                    let mut spans = render_column_row(left, v, left_col, selected);
+                    let mut spans = render_column_row(left, v, left_col, selected, h_scroll);
                     spans.push(divider.clone());
-                    spans.extend(render_column_row(right, v, right_col, selected));
+                    spans.extend(render_column_row(right, v, right_col, selected, h_scroll));
                     out.push(Line::from(spans));
                 }
 

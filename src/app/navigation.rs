@@ -1,7 +1,8 @@
 use crate::filetree::TreeItem;
 use crate::ui::split_render::{split_diff_content_lines, split_hunk_scroll_offset};
 use super::{App, FILE_LIST_INNER_WIDTH, FOLD_THRESHOLD, Mode, ViewMode};
-use super::layout::{context_run_visual_lines, hunk_has_foldable_context, visual_rows_for_diff_line};
+use super::layout::{context_run_visual_lines, hunk_has_foldable_context, split_column_widths, visual_rows_for_diff_line};
+use crate::app::layout::SPLIT_GUTTER;
 
 impl App {
     /// Toggle the collapse/expand state of the directory at the current tree cursor.
@@ -139,12 +140,12 @@ impl App {
     }
 
     pub fn diff_scroll_left(&mut self) {
-        self.diff_h_scroll = self.diff_h_scroll.saturating_sub(1);
+        self.diff_h_scroll = self.diff_h_scroll.saturating_sub(4);
     }
 
     pub fn diff_scroll_right(&mut self) {
         let cap = self.max_diff_h_scroll();
-        self.diff_h_scroll = (self.diff_h_scroll + 1).min(cap);
+        self.diff_h_scroll = (self.diff_h_scroll + 4).min(cap);
     }
 
     fn max_diff_h_scroll(&self) -> usize {
@@ -154,7 +155,14 @@ impl App {
             .flat_map(|h| h.lines.iter())
             .map(|l| l.diff_line.content.chars().count())
             .max().unwrap_or(0);
-        max_content.saturating_sub(self.diff_view_content_width)
+        let viewport_content = match self.view_mode {
+            ViewMode::Inline => self.diff_view_content_width,
+            ViewMode::SideBySide => {
+                let (left_col, _) = split_column_widths(self.diff_view_content_width);
+                left_col.saturating_sub(SPLIT_GUTTER)
+            }
+        };
+        max_content.saturating_sub(viewport_content)
     }
 
     /// Toggle between inline and side-by-side diff view. Resets scroll to the top.
@@ -491,7 +499,7 @@ mod tests {
             }],
         });
         app.diff_scroll_right();
-        assert_eq!(app.diff_h_scroll, 1);
+        assert_eq!(app.diff_h_scroll, 4);
     }
 
     #[test]
@@ -520,7 +528,7 @@ mod tests {
     #[test]
     fn test_diff_scroll_left_decrements() {
         let mut app = App::new(make_files(1), "main".to_string(), "HEAD".to_string());
-        app.diff_h_scroll = 5;
+        app.diff_h_scroll = 8;
         app.diff_scroll_left();
         assert_eq!(app.diff_h_scroll, 4);
     }
