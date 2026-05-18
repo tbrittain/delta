@@ -122,6 +122,10 @@ pub struct App {
     pub whitespace_mode: WhitespaceMode,
     /// Whether the diff panel shows inline (unified) or side-by-side layout. Toggled with `s`.
     pub view_mode: ViewMode,
+    /// Whether diff lines soft-wrap at the panel boundary. Toggled with `z`.
+    pub diff_wrap_enabled: bool,
+    /// Horizontal scroll offset (chars) for the diff panel when wrap is disabled.
+    pub diff_h_scroll: usize,
     /// Visible height of the diff panel in terminal rows.
     /// Updated by the event loop before each draw. Used to scroll the cursor into view
     /// during line-select mode. Zero means "viewport unknown".
@@ -154,6 +158,8 @@ impl App {
             file_list_h_scroll: 0,
             whitespace_mode: WhitespaceMode::None,
             view_mode: ViewMode::Inline,
+            diff_wrap_enabled: true,
+            diff_h_scroll: 0,
             diff_view_height: 0,
         }
     }

@@ -153,8 +153,14 @@ fn run_event_loop<G: GitBackend>(
                     KeyCode::Left if app.focused_panel == Panel::FileList => {
                         app.file_list_scroll_left();
                     }
+                    KeyCode::Left if app.focused_panel == Panel::DiffView => {
+                        app.diff_scroll_left();
+                    }
                     KeyCode::Right if app.focused_panel == Panel::FileList => {
                         app.file_list_scroll_right();
+                    }
+                    KeyCode::Right if app.focused_panel == Panel::DiffView => {
+                        app.diff_scroll_right();
                     }
                     KeyCode::Enter => {
                         if app.focused_panel == Panel::FileList {
@@ -200,6 +206,9 @@ fn run_event_loop<G: GitBackend>(
                     }
                     KeyCode::Char('s') if app.focused_panel == Panel::DiffView => {
                         app.toggle_view_mode();
+                    }
+                    KeyCode::Char('z') if app.focused_panel == Panel::DiffView => {
+                        app.toggle_diff_wrap();
                     }
                     KeyCode::Char('v') if app.focused_panel == Panel::DiffView => { app.enter_line_select(); }
                     KeyCode::Char('c') if app.focused_panel == Panel::DiffView => { app.start_comment(); }

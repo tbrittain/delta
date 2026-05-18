@@ -138,17 +138,36 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
         .title(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    frame.render_widget(
+    let para = if app.diff_wrap_enabled {
         Paragraph::new(text)
             .scroll((app.diff_scroll as u16, 0))
-            .wrap(Wrap { trim: false }),
-        inner,
-    );
-    // Scroll-position indicator: only shown when the diff is taller than the viewport.
+            .wrap(Wrap { trim: false })
+    } else {
+        // Split view applies h_scroll inside render_column_row (gutters stay fixed).
+        // Inline view uses Paragraph's native horizontal scroll (entire row shifts).
+        let h = match app.view_mode {
+            crate::app::ViewMode::SideBySide => 0,
+            crate::app::ViewMode::Inline     => app.diff_h_scroll as u16,
+        };
+        Paragraph::new(text).scroll((app.diff_scroll as u16, h))
+    };
+    // When the horizontal scrollbar will be visible, shrink the Paragraph area by one row so
+    // the bottom row is blank before the scrollbar draws over it. Without this, diff lines
+    // painted with red/green backgrounds bleed through the scrollbar's transparent track cells.
+    let h_scrollbar_visible = !app.diff_wrap_enabled && app.max_diff_h_scroll() > 0;
+    let para_area = if h_scrollbar_visible && inner.height > 1 {
+        ratatui::layout::Rect::new(inner.x, inner.y, inner.width, inner.height - 1)
+    } else {
+        inner
+    };
+    frame.render_widget(para, para_area);
+    // Vertical scroll indicator: only shown when content is taller than the viewport.
+    // content_length = (total - viewport + 1) so that content_length - 1 == max_scroll,
+    // which is the condition ratatui uses to place the thumb at the bottom edge.
     let total = app.diff_content_lines();
     let viewport = inner.height as usize;
     if total > viewport {
-        let mut scrollbar_state = ScrollbarState::new(total)
+        let mut scrollbar_state = ScrollbarState::new(total.saturating_sub(viewport) + 1)
             .position(app.diff_scroll)
             .viewport_content_length(viewport);
         frame.render_stateful_widget(
@@ -158,6 +177,24 @@ pub(super) fn render_diff_view(frame: &mut Frame, app: &App, area: Rect) {
             inner,
             &mut scrollbar_state,
         );
+    }
+    // Horizontal scroll indicator: only shown in no-wrap mode when content is wider than viewport.
+    // Same reasoning: content_length = max_h + 1 so the thumb reaches the right edge at max scroll.
+    if !app.diff_wrap_enabled {
+        let max_h = app.max_diff_h_scroll();
+        let h_viewport = inner.width as usize;
+        if max_h > 0 {
+            let mut h_scrollbar_state = ScrollbarState::new(max_h + 1)
+                .position(app.diff_h_scroll)
+                .viewport_content_length(h_viewport);
+            frame.render_stateful_widget(
+                Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                    .begin_symbol(None)
+                    .end_symbol(None),
+                inner,
+                &mut h_scrollbar_state,
+            );
+        }
     }
 }
 
@@ -268,7 +305,12 @@ pub(super) fn status_bar_text(app: &App) -> String {
                     ViewMode::Inline     => "  s: split",
                     ViewMode::SideBySide => "  s: inline",
                 };
-                format!(" Tab/Shift+Tab: navigate  ↑↓: scroll  []: hunk{}{}{}{}  q: quit{}", note_actions, fold_hint, ws_hint, split_hint, notes_str)
+                let wrap_hint = if app.diff_wrap_enabled {
+                    "  z: nowrap".to_string()
+                } else {
+                    "  z: wrap  ←/→: scroll".to_string()
+                };
+                format!(" Tab/Shift+Tab: navigate  ↑↓: scroll  []: hunk{}{}{}{}{}  q: quit{}", note_actions, fold_hint, ws_hint, split_hint, wrap_hint, notes_str)
             }
         },
     }
@@ -325,6 +367,38 @@ mod tests {
             }],
         });
         app
+    }
+
+    // ── Line wrap toggle ──────────────────────────────────────────────────────
+
+    #[test]
+    fn test_diff_view_nowrap_clips_long_line() {
+        // In no-wrap mode a 60-char line in a 40-wide panel should be clipped, not wrapped.
+        // All 60 Qs must NOT all be visible (some are scrolled off-screen).
+        let content = "Q".repeat(60);
+        let mut app = app_with_single_line(&content);
+        app.diff_wrap_enabled = false;
+        let rendered = diff_view_rendered(&app, 40, 10);
+        let q_count = rendered.chars().filter(|&c| c == 'Q').count();
+        assert!(q_count < 60,
+            "no-wrap mode: long line should be clipped to viewport width, not wrapped; got {} Qs", q_count);
+    }
+
+    #[test]
+    fn test_status_bar_diff_shows_nowrap_hint() {
+        let app = app_diff_view();
+        assert!(app.diff_wrap_enabled);
+        let text = status_bar_text(&app);
+        assert!(text.contains("z: nowrap"), "status bar should show 'z: nowrap' when wrap is on; got: {}", text);
+    }
+
+    #[test]
+    fn test_status_bar_diff_shows_wrap_and_scroll_hint_when_nowrap() {
+        let mut app = app_diff_view();
+        app.diff_wrap_enabled = false;
+        let text = status_bar_text(&app);
+        assert!(text.contains("z: wrap"), "status bar should show 'z: wrap' when nowrap; got: {}", text);
+        assert!(text.contains("←/→: scroll"), "status bar should show scroll hint when nowrap; got: {}", text);
     }
 
     // ── Diff view wrap regression guard ──────────────────────────────────────
